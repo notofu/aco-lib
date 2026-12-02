@@ -242,7 +242,7 @@ def simulate(nest=(3, 10), foods=((16, 10),), width=20, height=20, walls=(),
     active = [False] * n_ants
     dead = [False] * n_ants
     age = [0] * n_ants                           # 巣を出てから餌を見つけるまでの歩数
-    jitter = rng.uniform(-0.22, 0.22, size=(n_ants, 2))
+    jitter = 0 * rng.uniform(-0.22, 0.22, size=(n_ants, 2))
     collected = 0
     collected_by_food = [0] * len(foods)
 
