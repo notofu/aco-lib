@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 """
 aco_grid : アリの餌集め（グリッド版アントコロニー）演習用ライブラリ
 
@@ -605,10 +606,3 @@ def challenge(stage, evaporation, alpha, explore, animation=True):
         print("（下のアニメーションは 1回目 の様子です）")
         return show(first, every=max(1, -(-len(first["step"]) // 120)))
     return None
-'''
-with open("aco_grid.py", "w", encoding="utf-8") as _f:
-    _f.write(_code)
-import importlib, aco_grid
-importlib.reload(aco_grid)
-import aco_grid as aco
-print("準備完了！ 次のセルへ進んでください")
