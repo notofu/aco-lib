@@ -526,9 +526,6 @@ CHALLENGES = {
         need_food=150, max_len=24.0, min_alive=None),
     3: dict(
         title="寿命つきの引っ越し",
-        story="近くの餌場1は 40 個でなくなる。遠くの餌場2は無限。しかもアリには寿命があり、"
-              "巣を出てから 150 ステップ以内に餌を見つけないと死んでしまう（灰色の ×）。"
-              "死んだアリは戻ってこない。なるべく多くのアリを生き残らせよう。",
         world=dict(nest=(3, 10), foods=[(9, 15, 40), (17, 3)], steps=800, lifespan=150),
         seeds=(0, 1, 2, 3, 4),
         goal="5回の平均で、生き残ったアリが 12 匹以上（30 匹中）、かつ運んだ餌が 180 個以上",
@@ -552,9 +549,9 @@ def challenge_map(stage):
     show_map(**w)
 
 
-def challenge(stage, evaporation, alpha, explore, animation=True):
+def challenge(stage, evaporation, alpha, explore, animation=True, speed = 1.0):
     """チャレンジに挑戦する。変えられるのは evaporation, alpha, explore の3つだけ。
-    マップ・アリの数（30匹）・ステップ数は決まっている。"""
+    マップ・アリの数（30匹）・ステップ数は決まっています。"""
     if stage not in CHALLENGES:
         _report(InputError("ステージ（stage）は 1, 2, 3 のどれかにしてください（入力: %r）" % (stage,)))
         return None
@@ -599,10 +596,10 @@ def challenge(stage, evaporation, alpha, explore, animation=True):
         if stage < len(CHALLENGES):
             print("  次は ステージ%d に挑戦しよう。" % (stage + 1))
         else:
-            print("  全ステージ制覇！ どうしてその値でうまくいくのか、説明できるかな？")
+            print("  全ステージ制覇！ ")
     else:
-        print("\n  … まだクリアならず。アニメーションをよく見て、何が足りないか考えよう。")
+        print("\n  … まだクリアならず。")
     if animation:
         print("（下のアニメーションは 1回目 の様子です）")
-        return show(first, every=max(1, -(-len(first["step"]) // 120)))
+        return show(first, every=max(1, -(-len(first["step"]) // 120)), speed=speed)
     return None
