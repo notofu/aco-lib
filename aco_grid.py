@@ -549,7 +549,7 @@ def challenge_map(stage):
     show_map(**w)
 
 
-def challenge(stage, evaporation, alpha, explore, animation=True, speed = 1.0):
+def challenge(stage, evaporation, alpha, explore, animation=True, speed = 1.0, every=None):
     """チャレンジに挑戦する。変えられるのは evaporation, alpha, explore の3つだけ。
     マップ・アリの数（30匹）・ステップ数は決まっています。"""
     if stage not in CHALLENGES:
