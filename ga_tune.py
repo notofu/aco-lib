@@ -101,12 +101,12 @@ def _check_ranges(ranges):
 # ---------------------------------------------------------------------------
 def _evaluate(stage, p, seeds, world=None):
     c = CHALLENGES[stage]
-    world = c["world"] if world is None else world
+    world = aco._stage_world(stage, {}) if world is None else world
     steps = world["steps"]
     foods, lens, alive, eaten = [], [], [], []
     for sd in seeds:
         r = aco.simulate(evaporation=p["evaporation"], alpha=p["alpha"], explore=p["explore"],
-                         seed=sd, n_ants=30, verbose=False, record_every=10 ** 7, **world)
+                         seed=sd, verbose=False, record_every=10 ** 7, **world)
         if r is None:
             raise InputError("シミュレーションを実行できませんでした（パラメータ: %r）" % (p,))
         L = [l for (t, l) in r["trips"] if t > steps - 200]
@@ -215,10 +215,10 @@ def run(stage, pop_size=16, generations=10, crossover_rate=0.8, mutation_rate=0.
     ranges         : 探す範囲。例 {"alpha": (0, 5)}（書かなかったものは DEFAULT_RANGES）
     seeds          : シミュレーションに使う乱数の種（省略するとチャレンジと同じ）
     seed           : GA 自体の乱数の種
-    width, height, nest, foods, predators, predator_speed, predator_sight, predator_range,
-    predator_hungry
-                   : マップの広さ・巣と餌の位置・捕食者の設定（aco.challenge() と同じ書き方。
-                     例 width=30, foods=[(20, 5)], predators=3）
+    n_ants, width, height, nest, foods, predators, predator_speed, predator_sight,
+    predator_range, predator_hungry
+                   : アリの数・マップの広さ・巣と餌の位置・捕食者の設定（aco.challenge() と同じ書き方。
+                     例 n_ants=50, width=30, foods=[(20, 5)], predators=3）
     """
     try:
         _check_stage(stage)
@@ -273,7 +273,7 @@ def run(stage, pop_size=16, generations=10, crossover_rate=0.8, mutation_rate=0.
         print("探す範囲: " + ", ".join("%s %g〜%g" % (k, *ranges[k]) for k in PARAMS))
         if predator_settings:
             print("設定を変更: " + ", ".join("%s=%r" % kv for kv in predator_settings.items()))
-        print("クリア条件: " + c["goal"])
+        print("クリア条件: " + aco._goal_text(c, world))
         print("（1個体ごとに %d 回シミュレーションするので、少し時間がかかります）\n" % len(seeds))
 
     pop = [random_ind() for _ in range(pop_size)]
