@@ -28,7 +28,6 @@ aco_grid : アリの餌集め（グリッド版アントコロニー）演習用
   アリがいればそちらへ動き（斜めにも動ける）、いなければランダムに動く。
   同じマスに入ったアリを食べる（食べられたアリは赤い × で表示）。
   巣と、巣のまわり 8 マスには入らない（巣の前で待ち伏せはしない）。
-  アリを食べると predator_rest ステップのあいだ満腹（薄紫の◆）になり、アリを食べずにゆっくり歩く。
   predator_starve ステップ食べられないと餓死する。
 """
 from collections import deque
@@ -164,7 +163,7 @@ def simulate(nest=(3, 10), foods=((16, 10),), width=20, height=20, walls=(),
              door=(), door_open_at=None, lifespan=None, food_size=1, seed=0,
              record_every=2, verbose=True,
              predators=(), predator_speed=2, predator_sight=1, predator_range=None,
-             predator_rest=0, predator_hungry=None, predator_starve=None):
+             predator_hungry=None, predator_starve=None):
     """アリの餌集めをシミュレーションする。
 
     nest        : 巣の座標 (x, y)
@@ -186,8 +185,6 @@ def simulate(nest=(3, 10), foods=((16, 10),), width=20, height=20, walls=(),
     predator_speed : 捕食者が1ステップに動けるマス数
     predator_sight : 捕食者が見える範囲。1 なら自分のまわり 3×3 マス、2 なら 5×5 マス
     predator_range : 捕食者が動ける範囲（すみかからのマス数）。None ならマップ全体
-    predator_rest  : アリを食べたあと満腹になっているステップ数。満腹のあいだはアリを食べず、
-                     1ステップに1マスずつランダムに歩く
     predator_hungry: （predator_range を指定したときだけ使う）最後に食べてからこのステップ数が
                      たつと「腹ぺこ」になり、動ける範囲を出てマップ全体を歩き回る
     predator_starve: 最後に食べてからこのステップ数がたつと餓死する（None なら餓死しない）
@@ -225,7 +222,6 @@ def simulate(nest=(3, 10), foods=((16, 10),), width=20, height=20, walls=(),
         predator_sight = _int("predator_sight", "捕食者が気づく距離", predator_sight, 0, 10 ** 4)
         if predator_range is not None:
             predator_range = _int("predator_range", "捕食者のなわばりの広さ", predator_range, 0, 10 ** 4)
-        predator_rest = _int("predator_rest", "捕食者が休むステップ数", predator_rest, 0, 10 ** 7)
         if predator_hungry is not None:
             predator_hungry = _int("predator_hungry", "捕食者が腹ぺこになるまでのステップ数",
                                    predator_hungry, 0, 10 ** 7)
@@ -310,7 +306,6 @@ def simulate(nest=(3, 10), foods=((16, 10),), width=20, height=20, walls=(),
         territory.append(set(dist))
     pred_heading = [0] * len(pred_home)
     pred_rng = np.random.default_rng([seed, 7])   # 捕食者用の乱数（アリの動きの乱数とは別）
-    pred_rest = [0] * len(pred_home)
     pred_hunger = [0] * len(pred_home)            # 最後に食べてからのステップ数
     pred_alive = [True] * len(pred_home)
     everywhere = {(x, y) for y in range(H) for x in range(W)
@@ -319,7 +314,7 @@ def simulate(nest=(3, 10), foods=((16, 10),), width=20, height=20, walls=(),
 
     hist = {"step": [], "tau": [], "ants": [], "carry": [], "active": [],
             "collected": [], "food_left": [], "door_closed": [], "dead": [],
-            "predators": [], "eaten": [], "pred_hungry": [], "pred_full": []}
+            "predators": [], "eaten": [], "pred_hungry": []}
     trips = []   # (帰ってきたステップ, 道の長さ)
 
     def record(t):
@@ -336,7 +331,6 @@ def simulate(nest=(3, 10), foods=((16, 10),), width=20, height=20, walls=(),
         P[~np.array(pred_alive, bool)] = np.nan          # 餓死した捕食者は表示しない
         hist["predators"].append(P)
         hist["pred_hungry"].append(np.array([is_hungry(k) for k in range(len(pred_pos))], bool))
-        hist["pred_full"].append(np.array([r > 0 for r in pred_rest], bool))
         hist["eaten"].append(np.array(eaten))
 
     def is_hungry(k):
@@ -352,14 +346,13 @@ def simulate(nest=(3, 10), foods=((16, 10),), width=20, height=20, walls=(),
                 eaten[i] = True
                 ate = True
         if ate:
-            pred_rest[k] = predator_rest
             pred_hunger[k] = 0
         return ate
 
-    def predator_step(k, calm=False):
+    def predator_step(k):
         """捕食者 k を1マス動かす：まわりにアリが見えればそちらへ、いなければランダムに。"""
         start = pred_pos[k]
-        hungry = is_hungry(k) and not calm
+        hungry = is_hungry(k)
         area = everywhere if (hungry or predator_range is None) else territory[k]
         if predator_range is not None and not hungry and start not in area:
             # 動ける範囲の外にいる → すみかへ戻る
@@ -380,21 +373,20 @@ def simulate(nest=(3, 10), foods=((16, 10),), width=20, height=20, walls=(),
                     c = prev[c]
                 pred_pos[k] = c
             return
-        if not calm:
-            # まわりを見る（チェビシェフ距離 predator_sight 以内）
-            seen = [pos[i] for i in range(n_ants) if active[i] and pos[i] in area
-                    and max(abs(pos[i][0] - start[0]), abs(pos[i][1] - start[1])) <= predator_sight]
-            if seen:
-                d0 = min(max(abs(p[0] - start[0]), abs(p[1] - start[1])) for p in seen)
-                near = [p for p in seen if max(abs(p[0] - start[0]), abs(p[1] - start[1])) == d0]
-                tx, ty = near[int(pred_rng.integers(len(near)))]
-                sx = (tx > start[0]) - (tx < start[0])
-                sy = (ty > start[1]) - (ty < start[1])
-                for mx, my in ((sx, sy), (sx, 0), (0, sy)):
-                    n = (start[0] + mx, start[1] + my)
-                    if (mx or my) and n in area:
-                        pred_pos[k] = n
-                        return
+        # まわりを見る（チェビシェフ距離 predator_sight 以内）
+        seen = [pos[i] for i in range(n_ants) if active[i] and pos[i] in area
+                and max(abs(pos[i][0] - start[0]), abs(pos[i][1] - start[1])) <= predator_sight]
+        if seen:
+            d0 = min(max(abs(p[0] - start[0]), abs(p[1] - start[1])) for p in seen)
+            near = [p for p in seen if max(abs(p[0] - start[0]), abs(p[1] - start[1])) == d0]
+            tx, ty = near[int(pred_rng.integers(len(near)))]
+            sx = (tx > start[0]) - (tx < start[0])
+            sy = (ty > start[1]) - (ty < start[1])
+            for mx, my in ((sx, sy), (sx, 0), (0, sy)):
+                n = (start[0] + mx, start[1] + my)
+                if (mx or my) and n in area:
+                    pred_pos[k] = n
+                    return
         # ランダムに動く（斜めもあり）
         opts = [(start[0] + dx, start[1] + dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1)
                 if (dx or dy) and (start[0] + dx, start[1] + dy) in area]
@@ -476,11 +468,6 @@ def simulate(nest=(3, 10), foods=((16, 10),), width=20, height=20, walls=(),
             pred_hunger[k] += 1
             if predator_starve is not None and pred_hunger[k] > predator_starve:
                 pred_alive[k] = False                   # 餓死
-                continue
-            if pred_rest[k] > 0:                       # 満腹：食べずにゆっくり歩く
-                pred_rest[k] -= 1
-                pred_hunger[k] = 0
-                predator_step(k, calm=True)
                 continue
             if bite(k):
                 continue
@@ -647,7 +634,6 @@ def show(res, every=None, speed=1.0):
     ants_e, = ax.plot([], [], "x", ms=ms * 0.9, color="#c92a2a", zorder=5, mew=1.5)
     preds, = ax.plot([], [], "D", ms=ms * 1.6, color="#7048e8", zorder=7, mec="white", mew=0.8)
     preds_h, = ax.plot([], [], "D", ms=ms * 1.6, color="#e64980", zorder=7, mec="white", mew=0.8)
-    preds_f, = ax.plot([], [], "D", ms=ms * 1.6, color="#b197fc", zorder=7, mec="white", mew=0.8)
     has_pred = len(res.get("predator_home", ())) > 0
     has_life = res.get("lifespan") is not None or has_pred
     dimg = np.zeros((H, W, 4))
@@ -678,11 +664,8 @@ def show(res, every=None, speed=1.0):
             ants_e.set_data(A[ee, 0], A[ee, 1])
             P = res["predators"][t]
             hg = res["pred_hungry"][t] if "pred_hungry" in res else np.zeros(len(P), bool)
-            fl = res["pred_full"][t] if "pred_full" in res else np.zeros(len(P), bool)
-            hg = hg & ~fl
-            preds.set_data(P[~hg & ~fl, 0], P[~hg & ~fl, 1])
+            preds.set_data(P[~hg, 0], P[~hg, 1])
             preds_h.set_data(P[hg, 0], P[hg, 1])
-            preds_f.set_data(P[fl, 0], P[fl, 1])
         else:
             ants_d.set_data(A[dd, 0], A[dd, 1])
         # 餌の残り
@@ -700,7 +683,7 @@ def show(res, every=None, speed=1.0):
         if has_life:
             txt += "    alive: %d/%d" % (res["n_ants"] - int(dd.sum()), res["n_ants"])
         title.set_text(txt)
-        return ph, ants_s, ants_c, ants_d, ants_e, preds, preds_h, preds_f, food_im, door_im
+        return ph, ants_s, ants_c, ants_d, ants_e, preds, preds_h, food_im, door_im
 
     fig.tight_layout()
     anim = animation.FuncAnimation(fig, update, frames=len(frames),
@@ -741,20 +724,20 @@ CHALLENGES = {
         need_food=180, max_len=None, min_alive=12),
     4: dict(
         title="捕食者をかわせ",
-        story="マップに捕食者（◆）が2匹いる。捕食者は1ステップに2マス動き、自分のまわり 3×3 マスに"
+        story="マップに捕食者（◆）がいる。捕食者は1ステップに2マス動き、自分のまわり 3×3 マスに"
               "アリがいればそちらへ、いなければランダムに動いてアリを食べる（巣とそのまわりには入らない）。"
-              "食べると30ステップは満腹（薄紫）でゆっくり歩くだけ。60ステップ食べられないと餓死する。"
+              "30ステップ食べられないと餓死する。"
               "餌を運びながら、できるだけ多くのアリを生き残らせよう。",
-        world=dict(nest=(3, 10), foods=[(16, 10)], steps=400, predators=[(9, 13), (9, 0)],
-                   predator_speed=2, predator_sight=1, predator_rest=30, predator_starve=60),
+        world=dict(nest=(3, 10), foods=[(16, 10)], steps=400, predators=[(9, 13)],
+                   predator_speed=2, predator_sight=1, predator_starve=30),
         seeds=(0, 1, 2, 3, 4),
-        goal="5回の平均で、生き残ったアリが 14 匹以上（30 匹中）、かつ運んだ餌が 120 個以上",
-        need_food=120, max_len=None, min_alive=14),
+        goal="5回の平均で、生き残ったアリが 15 匹以上（30 匹中）、かつ運んだ餌が 100 個以上",
+        need_food=100, max_len=None, min_alive=15),
 }
 
 
 PREDATOR_KEYS = ("predators", "predator_speed", "predator_sight", "predator_range",
-                 "predator_rest", "predator_hungry", "predator_starve")
+                 "predator_hungry", "predator_starve")
 
 
 def _stage_world(stage, predator_settings):
@@ -789,7 +772,7 @@ def challenge_map(stage, **predator_settings):
     w.pop("steps")
     w.pop("door_open_at", None)
     w.pop("lifespan", None)
-    for key in ("predator_speed", "predator_sight", "predator_range", "predator_rest",
+    for key in ("predator_speed", "predator_sight", "predator_range",
                 "predator_hungry", "predator_starve"):
         w.pop(key, None)
     show_map(**w)
@@ -801,7 +784,7 @@ def challenge(stage, evaporation, alpha, explore, animation=True, speed = 1.0, e
     マップ・アリの数（30匹）・ステップ数は決まっています。
     捕食者の設定は引数で変えられる（どのステージでも可）:
       predators=3（数）または predators=[(10, 14), (12, 5)]（すみかの座標）,
-      predator_speed, predator_sight, predator_range, predator_rest,
+      predator_speed, predator_sight, predator_range,
       predator_hungry, predator_starve"""
     if stage not in CHALLENGES:
         _report(InputError("ステージ（stage）は %s のどれかにしてください（入力: %r）"
