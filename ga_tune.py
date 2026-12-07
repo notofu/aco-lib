@@ -215,8 +215,10 @@ def run(stage, pop_size=16, generations=10, crossover_rate=0.8, mutation_rate=0.
     ranges         : 探す範囲。例 {"alpha": (0, 5)}（書かなかったものは DEFAULT_RANGES）
     seeds          : シミュレーションに使う乱数の種（省略するとチャレンジと同じ）
     seed           : GA 自体の乱数の種
-    width, height, predators, predator_speed, predator_sight, predator_range, predator_hungry
-                   : マップの広さと捕食者の設定（aco.challenge() と同じ書き方。例 width=30, predators=3）
+    width, height, nest, foods, predators, predator_speed, predator_sight, predator_range,
+    predator_hungry
+                   : マップの広さ・巣と餌の位置・捕食者の設定（aco.challenge() と同じ書き方。
+                     例 width=30, foods=[(20, 5)], predators=3）
     """
     try:
         _check_stage(stage)
