@@ -7,8 +7,7 @@ ga_tune : 遺伝的アルゴリズム（GA）で、アリコロニー（aco_grid
 
   evaluate()  : パラメータ1組を何回か試して、成績 r を返す
   run()       : GA でパラメータを探す
-  plot()      : 世代ごとの適応度とパラメータの移り変わりをグラフにする
-  plot_tradeoff() : 試したすべての個体を「餌の数」と「生き残り」の図に描く（適応度関数の比べっこ用）
+  plot()      : 世代ごとの適応度とパラメータの移り変わり（平均とばらつき）をグラフにする
   （見つかったパラメータで動かすには aco.show(result) または aco.show(*result.params, ...)）
 
 GA の流れ
@@ -345,112 +344,40 @@ def run(pop_size=16, generations=10, crossover_rate=0.8, mutation_rate=0.3,
 # ---------------------------------------------------------------------------
 # 表示
 # ---------------------------------------------------------------------------
-def plot(res):
-    """世代ごとの適応度と、3つのパラメータの移り変わりをグラフにする。
-    点 = 1つ1つの個体（色が濃いほど適応度が高い、★ = クリア条件を満たした）、
-    赤い線 = その世代で一番の個体"""
+def plot(res, generations=None):
+    """世代ごとの変化をグラフにする（4つ）。
+      fitness             : 適応度の平均（線）と、ばらつき（平均 ± 標準偏差の帯）
+      evaporation / alpha / explore : その世代の値の平均（線）と、ばらつき（平均 ± 標準偏差の帯）
+    generations : 何世代目までを描くか（省略すると最後まで）"""
     if res is None:
         print("表示できる結果がありません（上のセルでエラーが出ていないか確認してください）")
         return
     H = res["history"]
-    G = np.arange(1, len(H) + 1)
-    allf = np.array([s[1] for gen in H for s in gen])
-    lo, hi = allf.min(), allf.max()
-    norm = plt.Normalize(lo, hi if hi > lo else lo + 1)
-    cmap = plt.get_cmap("viridis")
-    fig, axes = plt.subplots(1, 4, figsize=(15, 3.6))
-    ax = axes[0]
-    ax.plot(G, [gen[0][1] for gen in H], "-o", color="#e03131", ms=4, label="best")
-    ax.plot(G, [np.mean([s[1] for s in gen]) for gen in H], "-o", color="#1c7ed6", ms=4, label="average")
-    ax.set_title("fitness (%s)" % res["settings"]["fitness"], fontsize=10)
-    ax.legend(fontsize=8)
-    rng = np.random.default_rng(0)
-    for ax, k in zip(axes[1:], PARAMS):
-        for g, gen in zip(G, H):
-            x = g + rng.uniform(-0.18, 0.18, len(gen))
-            y = [s[0][k] for s in gen]
-            f = [s[1] for s in gen]
-            cl = np.array([bool(s[2]["cleared"]) for s in gen])
-            ax.scatter(x[~cl], np.array(y)[~cl], c=np.array(f)[~cl], cmap=cmap, norm=norm,
-                       s=22, edgecolors="none", zorder=2)
-            ax.scatter(x[cl], np.array(y)[cl], c=np.array(f)[cl], cmap=cmap, norm=norm,
-                       s=70, marker="*", edgecolors="#212529", linewidths=0.4, zorder=3)
-        ax.plot(G, [gen[0][0][k] for gen in H], "-", color="#e03131", lw=1.5, zorder=4)
-        ax.set_ylim(*res["settings"]["ranges"][k])
-        ax.set_title(k, fontsize=10)
-    for ax in axes:
-        ax.set_xlabel("generation")
-        ax.grid(alpha=0.3)
-        ax.set_xticks(G if len(G) <= 12 else G[::max(1, len(G) // 10)])
-    fig.tight_layout()
-    plt.show()
-
-
-_COLORS = ["#1c7ed6", "#e8590c", "#2f9e44", "#ae3ec9", "#f08c00", "#0c8599", "#e03131", "#495057"]
-
-
-def plot_tradeoff(*results, labels=None):
-    """GA が試したすべての個体を「運んだ餌の数」と「生き残り（または道の長さ）」の図に描く。
-    薄い緑の範囲 = クリア条件を満たす範囲、★ = その GA で一番だった個体。
-    結果を複数渡すと、適応度関数ごとの違いを比べられる。
-      例: ga.plot_tradeoff(result1, result2, result3)"""
-    results = [r for r in results if r is not None]
-    if not results:
-        print("表示できる結果がありません（上のセルでエラーが出ていないか確認してください）")
+    try:
+        if generations is not None:
+            generations = aco._int("generations", "描く世代の数", generations, 1, len(H))
+    except InputError as e:
+        _report(e)
+        print("   （この結果は %d 世代分です）" % len(H))
         return
-    c = dict(results[0]["goal"])
-    if labels is None:
-        labels = [r["settings"]["fitness"] for r in results]
-    use_alive = c["min_alive"] is not None or c["max_len"] is None
-    ykey = "alive" if use_alive else "length"
-    ylabel = "ants alive (average)" if use_alive else "path length (average)"
-    fig, ax = plt.subplots(figsize=(6.4, 4.6))
-    xs_all, ys_all = [], []
-    for j, (res, lab) in enumerate(zip(results, labels)):
-        col = _COLORS[j % len(_COLORS)]
-        pts = {}
-        for gen in res["history"]:
-            for p, f, r in gen:
-                y = r[ykey]
-                if not use_alive and y >= NO_TRIP_LENGTH:
-                    continue
-                pts[tuple(p[k] for k in PARAMS)] = (r["food"], y)
-        if pts:
-            x, y = np.array(list(pts.values())).T
-            ax.scatter(x, y, s=14, color=col, alpha=0.35, edgecolors="none")
-            xs_all += list(x)
-            ys_all += list(y)
-        b = res["best_r"]
-        by = b[ykey]
-        if use_alive or by < NO_TRIP_LENGTH:
-            ax.scatter([b["food"]], [by], s=260, marker="*", color=col, edgecolors="#212529",
-                       linewidths=0.8, zorder=5, label="%s (best: food %.0f, %s %.1f)"
-                       % (lab, b["food"], "alive" if use_alive else "length", by))
-    nf, ma, ml = c["need_food"], c["min_alive"], c["max_len"]
-    xmax = max(xs_all + [nf or 0]) * 1.08 + 1
-    ax.set_xlim(0, xmax)
-    x0 = nf if nf is not None else 0
-    if use_alive:
-        ymax = max(ys_all + [ma or 0]) * 1.1 + 0.5
-        ax.set_ylim(0, ymax)
-        if nf is not None or ma is not None:
-            ax.axvspan(x0, xmax, ymin=(ma or 0) / ymax, ymax=1, color="#b2f2bb",
-                       alpha=0.5, zorder=0, label="clear zone")
-        if ma is not None:
-            ax.axhline(ma, color="#2f9e44", lw=1, ls="--")
-    else:
-        ymax = max(ys_all + [ml or 0]) * 1.1 + 1
-        ax.set_ylim(0, ymax)
-        ax.axvspan(x0, xmax, ymin=0, ymax=(ml / ymax if ml is not None else 1), color="#b2f2bb",
-                   alpha=0.5, zorder=0, label="clear zone")
-        if ml is not None:
-            ax.axhline(ml, color="#2f9e44", lw=1, ls="--")
-    if nf is not None:
-        ax.axvline(nf, color="#2f9e44", lw=1, ls="--")
-    ax.set_xlabel("food collected (average)")
-    ax.set_ylabel(ylabel)
-    ax.set_title("every parameter set the GA tried", fontsize=10)
-    ax.grid(alpha=0.3)
-    ax.legend(fontsize=8, loc="best")
+    H = H[:generations] if generations is not None else H
+    G = np.arange(1, len(H) + 1)
+    series = [("fitness (mean ± std)", [[s[1] for s in gen] for gen in H], "#e03131", None)]
+    for k, col in zip(PARAMS, ("#1c7ed6", "#2f9e44", "#f08c00")):
+        series.append(("%s (mean ± std)" % k, [[s[0][k] for s in gen] for gen in H], col,
+                       res["settings"]["ranges"][k]))
+    fig, axes = plt.subplots(1, 4, figsize=(15, 3.4))
+    for ax, (title, vals, col, yr) in zip(axes, series):
+        m = np.array([np.mean(v) for v in vals])
+        sd = np.array([np.std(v) for v in vals])
+        ax.fill_between(G, m - sd, m + sd, color=col, alpha=0.2, linewidth=0)
+        ax.plot(G, m, "-", color=col, lw=2)
+        if yr is not None:
+            ax.set_ylim(*yr)
+        ax.set_title(title, fontsize=10)
+        ax.set_xlabel("generation")
+        ax.set_xlim(1, max(2, len(G)))
+        ax.set_xticks(G if len(G) <= 12 else G[::max(1, len(G) // 10)])
+        ax.grid(alpha=0.3)
     fig.tight_layout()
     plt.show()
