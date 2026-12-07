@@ -181,6 +181,7 @@ def simulate(nest=(3, 10), foods=((16, 10),), width=20, height=20, walls=(),
     lifespan    : 寿命。巣を出てからこのステップ数以内に餌を見つけないと死ぬ（None なら寿命なし）
     food_size   : 餌場の半径（1 なら 3×3 マス）
     predators   : 捕食者のすみかの座標のリスト [(x, y), ...]（省略すると捕食者なし）
+                  数（例 3）だけ書くと、巣から離れた場所に自動で置く（毎回同じ配置）
     predator_speed : 捕食者が1ステップに動けるマス数
     predator_sight : 捕食者がアリに気づく距離（今いる場所からのマス数、壁をよけて測る）
     predator_range : 捕食者のなわばりの広さ（すみかからのマス数）。捕食者はなわばりの中を
@@ -216,7 +217,10 @@ def simulate(nest=(3, 10), foods=((16, 10),), width=20, height=20, walls=(),
         if door_open_at is not None:
             door_open_at = _int("door_open_at", "扉が開くステップ", door_open_at,
                                 -10 ** 7, 10 ** 7)
-        predators = _point_list("predators", "捕食者のすみか", predators)
+        if _is_num(predators):                    # 数だけ指定 → 後で場所を決める
+            predators = _int("predators", "捕食者の数", predators, 0, 100)
+        else:
+            predators = _point_list("predators", "捕食者のすみか", predators)
         predator_speed = _int("predator_speed", "捕食者の速さ", predator_speed, 0, 100)
         predator_sight = _int("predator_sight", "捕食者が気づく距離", predator_sight, 0, 10 ** 4)
         if predator_range is not None:
@@ -277,6 +281,8 @@ def simulate(nest=(3, 10), foods=((16, 10),), width=20, height=20, walls=(),
     collected_by_food = [0] * len(foods)
     # 捕食者
     pred_home = []
+    if isinstance(predators, int):
+        predators = _place_predators(predators, nest, blocked, food_id)
     for (x, y) in predators:
         x, y = int(x), int(y)
         if not (0 <= x < W and 0 <= y < H) or blocked[y, x] or (x, y) == nest:
@@ -531,6 +537,30 @@ def simulate(nest=(3, 10), foods=((16, 10),), width=20, height=20, walls=(),
     return res
 
 
+def _place_predators(n, nest, blocked, food_id):
+    """捕食者 n 匹のすみかを、巣から 6 マス以上、なるべくお互いに離れた場所に決める（毎回同じ）。"""
+    H, W = blocked.shape
+    dist = {nest: 0}
+    q = deque([nest])
+    while q:
+        c = q.popleft()
+        for dx, dy in MOVES:
+            m = (c[0] + dx, c[1] + dy)
+            if 0 <= m[0] < W and 0 <= m[1] < H and not blocked[m[1], m[0]] and m not in dist:
+                dist[m] = dist[c] + 1
+                q.append(m)
+    cand = [c for c, d in dist.items() if d >= 6 and food_id[c[1], c[0]] < 0]
+    if not cand:
+        cand = [c for c in dist if c != nest]
+    rng = np.random.default_rng(12345)
+    out = []
+    for _ in range(n):
+        far = [c for c in cand if all(abs(c[0] - o[0]) + abs(c[1] - o[1]) >= 4 for o in out)]
+        pool = far if far else cand
+        out.append(pool[int(rng.integers(len(pool)))])
+    return out
+
+
 def show_map(nest=(3, 10), foods=((16, 10),), width=20, height=20, walls=(),
              door=(), food_size=1, predators=()):
     """巣・餌・壁・扉（こげ茶）の配置だけを表示する。"""
@@ -743,17 +773,39 @@ CHALLENGES = {
 }
 
 
-def challenge_map(stage):
-    """チャレンジのステージのマップと、クリア条件を表示する。"""
+PREDATOR_KEYS = ("predators", "predator_speed", "predator_sight", "predator_range",
+                 "predator_rest", "predator_hungry", "predator_starve")
+
+
+def _stage_world(stage, predator_settings):
+    """ステージのマップに、捕食者の設定（predators=3 など）を上書きしたものを返す。"""
+    bad = [k for k in predator_settings if k not in PREDATOR_KEYS]
+    if bad:
+        raise InputError("変えられるのは %s だけです（入力: %s）" % (", ".join(PREDATOR_KEYS), ", ".join(bad)))
+    w = dict(CHALLENGES[stage]["world"])
+    w.update(predator_settings)
+    return w
+
+
+def challenge_map(stage, **predator_settings):
+    """チャレンジのステージのマップと、クリア条件を表示する。
+    predators=3 などで捕食者の設定を変えたマップも見られる（challenge() と同じ書き方）。"""
     if stage not in CHALLENGES:
         _report(InputError("ステージ（stage）は %s のどれかにしてください（入力: %r）"
                            % (", ".join(map(str, CHALLENGES)), stage)))
         return
     c = CHALLENGES[stage]
+    try:
+        w = _stage_world(stage, predator_settings)
+    except InputError as e:
+        _report(e)
+        return
     print("===== ステージ%d「%s」 =====" % (stage, c["title"]))
-    print(c["story"])
+    if c.get("story"):
+        print(c["story"])
+    if predator_settings:
+        print("捕食者の設定を変更: " + ", ".join("%s=%r" % kv for kv in predator_settings.items()))
     print("クリア条件: " + c["goal"])
-    w = dict(c["world"])
     w.pop("steps")
     w.pop("door_open_at", None)
     w.pop("lifespan", None)
@@ -763,22 +815,34 @@ def challenge_map(stage):
     show_map(**w)
 
 
-def challenge(stage, evaporation, alpha, explore, animation=True, speed = 1.0, every=None):
+def challenge(stage, evaporation, alpha, explore, animation=True, speed = 1.0, every=None,
+              **predator_settings):
     """チャレンジに挑戦する。変えられるのは evaporation, alpha, explore の3つだけ。
-    マップ・アリの数（30匹）・ステップ数は決まっています。"""
+    マップ・アリの数（30匹）・ステップ数は決まっています。
+    捕食者の設定は引数で変えられる（どのステージでも可）:
+      predators=3（数）または predators=[(10, 14), (12, 5)]（すみかの座標）,
+      predator_speed, predator_sight, predator_range, predator_rest,
+      predator_hungry, predator_starve"""
     if stage not in CHALLENGES:
         _report(InputError("ステージ（stage）は %s のどれかにしてください（入力: %r）"
                            % (", ".join(map(str, CHALLENGES)), stage)))
         return None
     c = CHALLENGES[stage]
+    try:
+        world = _stage_world(stage, predator_settings)
+    except InputError as e:
+        _report(e)
+        return None
     print("===== ステージ%d「%s」 =====" % (stage, c["title"]))
     print("設定: evaporation=%s, alpha=%s, explore=%s" % (evaporation, alpha, explore))
+    if predator_settings:
+        print("捕食者の設定を変更: " + ", ".join("%s=%r" % kv for kv in predator_settings.items()))
     print("クリア条件: " + c["goal"])
     foods_n, lens, alive, first = [], [], [], None
     steps = c["world"]["steps"]
     for k, sd in enumerate(c["seeds"]):
         r = simulate(evaporation=evaporation, alpha=alpha, explore=explore, seed=sd,
-                     n_ants=30, verbose=False, **c["world"])
+                     n_ants=30, verbose=False, **world)
         if r is None:
             return None
         if first is None:
