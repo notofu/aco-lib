@@ -28,6 +28,7 @@ GA の流れ
       r["length"]   最後の 200 ステップに帰ったアリの道の長さ（平均、マス。帰ったアリがいなければ 999）
       r["alive"]    生き残ったアリの数（平均）
       r["eaten"]    捕食者に食べられたアリの数（平均。捕食者のいないステージでは 0）
+      r["predators_alive"]  最後まで生き残った捕食者の数（平均。餓死させれば減る）
       r["cleared"]  このステージのクリア条件を満たしたら True
       r["score"]    クリア条件の達成度（1 以上ならクリア。一番足りていない条件の割合）
       r["evaporation"], r["alpha"], r["explore"]  試したパラメータ
@@ -102,7 +103,7 @@ def _check_ranges(ranges):
 def _evaluate(stage, p, seeds):
     c = CHALLENGES[stage]
     steps = c["world"]["steps"]
-    foods, lens, alive, eaten = [], [], [], []
+    foods, lens, alive, eaten, preds = [], [], [], [], []
     for sd in seeds:
         r = aco.simulate(evaporation=p["evaporation"], alpha=p["alpha"], explore=p["explore"],
                          seed=sd, n_ants=30, verbose=False, record_every=10 ** 7, **c["world"])
@@ -113,6 +114,7 @@ def _evaluate(stage, p, seeds):
         lens.append(float(np.mean(L)) if L else NO_TRIP_LENGTH)
         alive.append(r["alive"])
         eaten.append(r.get("eaten_n", 0))
+        preds.append(r.get("predators_alive", 0))
     food, length, alv = float(np.mean(foods)), float(np.mean(lens)), float(np.mean(alive))
     ratios = [food / c["need_food"]]
     if c["max_len"] is not None:
@@ -122,6 +124,7 @@ def _evaluate(stage, p, seeds):
     score = float(min(ratios))
     res = {"food": round(food, 1), "length": round(length, 1), "alive": round(alv, 1),
            "eaten": round(float(np.mean(eaten)), 1),
+           "predators_alive": round(float(np.mean(preds)), 1),
            "cleared": score >= 1.0,
            "score": round(score, 3)}
     res.update(p)
