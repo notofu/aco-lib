@@ -100,13 +100,14 @@ def _check_ranges(ranges):
 # ---------------------------------------------------------------------------
 # 1組のパラメータを試す
 # ---------------------------------------------------------------------------
-def _evaluate(stage, p, seeds):
+def _evaluate(stage, p, seeds, world=None):
     c = CHALLENGES[stage]
-    steps = c["world"]["steps"]
+    world = c["world"] if world is None else world
+    steps = world["steps"]
     foods, lens, alive, eaten, preds = [], [], [], [], []
     for sd in seeds:
         r = aco.simulate(evaporation=p["evaporation"], alpha=p["alpha"], explore=p["explore"],
-                         seed=sd, n_ants=30, verbose=False, record_every=10 ** 7, **c["world"])
+                         seed=sd, n_ants=30, verbose=False, record_every=10 ** 7, **world)
         if r is None:
             raise InputError("シミュレーションを実行できませんでした（パラメータ: %r）" % (p,))
         L = [l for (t, l) in r["trips"] if t > steps - 200]
@@ -131,16 +132,18 @@ def _evaluate(stage, p, seeds):
     return res
 
 
-def evaluate(stage, evaporation, alpha, explore, seeds=None):
+def evaluate(stage, evaporation, alpha, explore, seeds=None, **predator_settings):
     """パラメータ1組をチャレンジと同じやり方（同じシード）で試して、成績 r を返す。
-    例: ga.evaluate(1, 0.05, 2.0, 0.05)"""
+    例: ga.evaluate(1, 0.05, 2.0, 0.05)
+        ga.evaluate(4, 0.05, 2.0, 0.05, predators=3)   # 捕食者の設定も変えられる"""
     try:
         _check_stage(stage)
         seeds = _check_seeds(seeds, stage)
         p = {"evaporation": aco._num("evaporation", _JP["evaporation"], evaporation, 0, 1),
              "alpha": aco._num("alpha", _JP["alpha"], alpha, -10, 20),
              "explore": aco._num("explore", _JP["explore"], explore, 0, 1)}
-        return _evaluate(stage, p, seeds)
+        world = aco._stage_world(stage, predator_settings)
+        return _evaluate(stage, p, seeds, world)
     except InputError as e:
         _report(e)
         return None
@@ -194,7 +197,7 @@ def _r_text(stage, r):
 
 def run(stage, pop_size=16, generations=10, crossover_rate=0.8, mutation_rate=0.3,
         mutation_size=0.1, tournament=3, elite=1, fitness=None, ranges=None, seeds=None,
-        seed=0, verbose=True):
+        seed=0, verbose=True, **predator_settings):
     """GA でステージ stage の evaporation, alpha, explore を探す。
 
     pop_size       : 1世代の個体の数（パラメータの組の数）
@@ -208,6 +211,9 @@ def run(stage, pop_size=16, generations=10, crossover_rate=0.8, mutation_rate=0.
     ranges         : 探す範囲。例 {"alpha": (0, 5)}（書かなかったものは DEFAULT_RANGES）
     seeds          : シミュレーションに使う乱数の種（省略するとチャレンジと同じ）
     seed           : GA 自体の乱数の種
+    predators, predator_speed, predator_sight, predator_range, predator_rest,
+    predator_hungry, predator_starve
+                   : 捕食者の設定（aco.challenge() と同じ書き方。例 predators=3）
     """
     try:
         _check_stage(stage)
@@ -225,6 +231,7 @@ def run(stage, pop_size=16, generations=10, crossover_rate=0.8, mutation_rate=0.
         elif not callable(fitness):
             raise InputError("適応度関数（fitness）には関数の名前を入れてください"
                              "（例: fitness=my_fitness。後ろに () はつけない）（入力: %r）" % (fitness,))
+        world = aco._stage_world(stage, predator_settings)
     except InputError as e:
         _report(e)
         return None
@@ -244,7 +251,7 @@ def run(stage, pop_size=16, generations=10, crossover_rate=0.8, mutation_rate=0.
     def score(p):
         key = tuple(p[k] for k in PARAMS)
         if key not in cache:
-            r = _evaluate(stage, p, seeds)
+            r = _evaluate(stage, p, seeds, world)
             cache[key] = (r, _call_fitness(fitness, r))
         return cache[key]
 
@@ -259,6 +266,8 @@ def run(stage, pop_size=16, generations=10, crossover_rate=0.8, mutation_rate=0.
               % (pop_size, generations, crossover_rate, mutation_rate, mutation_size,
                  tournament, elite, fname))
         print("探す範囲: " + ", ".join("%s %g〜%g" % (k, *ranges[k]) for k in PARAMS))
+        if predator_settings:
+            print("捕食者の設定を変更: " + ", ".join("%s=%r" % kv for kv in predator_settings.items()))
         print("クリア条件: " + c["goal"])
         print("（1個体ごとに %d 回シミュレーションするので、少し時間がかかります）\n" % len(seeds))
 
@@ -308,14 +317,16 @@ def run(stage, pop_size=16, generations=10, crossover_rate=0.8, mutation_rate=0.
                    settings=dict(pop_size=pop_size, generations=generations,
                                  crossover_rate=crossover_rate, mutation_rate=mutation_rate,
                                  mutation_size=mutation_size, tournament=tournament, elite=elite,
-                                 fitness=fname, ranges=ranges, seeds=seeds, seed=seed))
+                                 fitness=fname, ranges=ranges, seeds=seeds, seed=seed,
+                                 predator_settings=dict(predator_settings)))
     if verbose:
         bp = best[0]
         print("\n見つかった一番のパラメータ: %s" % _fmt(bp))
         print("  成績: %s%s" % (_r_text(stage, best[2]), "  ★クリア条件を満たしています" if best[2]["cleared"] else ""))
         print("  （試したパラメータの組: %d 通り、かかった時間: %.0f 秒）" % (len(cache), time.time() - t0))
-        print("  ga.check(結果) または aco.challenge(%d, evaporation=%g, alpha=%g, explore=%g) で確かめよう"
-              % (stage, bp["evaporation"], bp["alpha"], bp["explore"]))
+        extra = "".join(", %s=%r" % kv for kv in predator_settings.items())
+        print("  ga.check(結果) または aco.challenge(%d, evaporation=%g, alpha=%g, explore=%g%s) で確かめよう"
+              % (stage, bp["evaporation"], bp["alpha"], bp["explore"], extra))
     return res
 
 
@@ -373,4 +384,5 @@ def check(res, animation=True, speed=1.0, every=None):
     import inspect
     if "every" in inspect.signature(aco.challenge).parameters:
         kw["every"] = every
+    kw.update(res["settings"].get("predator_settings", {}))
     return aco.challenge(res["stage"], bp["evaporation"], bp["alpha"], bp["explore"], **kw)
