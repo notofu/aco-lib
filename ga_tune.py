@@ -28,7 +28,6 @@ GA の流れ
       r["length"]   最後の 200 ステップに帰ったアリの道の長さ（平均、マス。帰ったアリがいなければ 999）
       r["alive"]    生き残ったアリの数（平均）
       r["eaten"]    捕食者に食べられたアリの数（平均。捕食者のいないステージでは 0）
-      r["predators_alive"]  最後まで生き残った捕食者の数（平均。餓死させれば減る）
       r["cleared"]  このステージのクリア条件を満たしたら True
       r["score"]    クリア条件の達成度（1 以上ならクリア。一番足りていない条件の割合）
       r["evaporation"], r["alpha"], r["explore"]  試したパラメータ
@@ -104,7 +103,7 @@ def _evaluate(stage, p, seeds, world=None):
     c = CHALLENGES[stage]
     world = c["world"] if world is None else world
     steps = world["steps"]
-    foods, lens, alive, eaten, preds = [], [], [], [], []
+    foods, lens, alive, eaten = [], [], [], []
     for sd in seeds:
         r = aco.simulate(evaporation=p["evaporation"], alpha=p["alpha"], explore=p["explore"],
                          seed=sd, n_ants=30, verbose=False, record_every=10 ** 7, **world)
@@ -115,7 +114,6 @@ def _evaluate(stage, p, seeds, world=None):
         lens.append(float(np.mean(L)) if L else NO_TRIP_LENGTH)
         alive.append(r["alive"])
         eaten.append(r.get("eaten_n", 0))
-        preds.append(r.get("predators_alive", 0))
     food, length, alv = float(np.mean(foods)), float(np.mean(lens)), float(np.mean(alive))
     ratios = [food / c["need_food"]]
     if c["max_len"] is not None:
@@ -125,7 +123,6 @@ def _evaluate(stage, p, seeds, world=None):
     score = float(min(ratios))
     res = {"food": round(food, 1), "length": round(length, 1), "alive": round(alv, 1),
            "eaten": round(float(np.mean(eaten)), 1),
-           "predators_alive": round(float(np.mean(preds)), 1),
            "cleared": score >= 1.0,
            "score": round(score, 3)}
     res.update(p)
@@ -218,9 +215,8 @@ def run(stage, pop_size=16, generations=10, crossover_rate=0.8, mutation_rate=0.
     ranges         : 探す範囲。例 {"alpha": (0, 5)}（書かなかったものは DEFAULT_RANGES）
     seeds          : シミュレーションに使う乱数の種（省略するとチャレンジと同じ）
     seed           : GA 自体の乱数の種
-    predators, predator_speed, predator_sight, predator_range,
-    predator_hungry, predator_starve
-                   : 捕食者の設定（aco.challenge() と同じ書き方。例 predators=3）
+    width, height, predators, predator_speed, predator_sight, predator_range, predator_hungry
+                   : マップの広さと捕食者の設定（aco.challenge() と同じ書き方。例 width=30, predators=3）
     """
     try:
         _check_stage(stage)
@@ -274,7 +270,7 @@ def run(stage, pop_size=16, generations=10, crossover_rate=0.8, mutation_rate=0.
                  tournament, elite, fname))
         print("探す範囲: " + ", ".join("%s %g〜%g" % (k, *ranges[k]) for k in PARAMS))
         if predator_settings:
-            print("捕食者の設定を変更: " + ", ".join("%s=%r" % kv for kv in predator_settings.items()))
+            print("設定を変更: " + ", ".join("%s=%r" % kv for kv in predator_settings.items()))
         print("クリア条件: " + c["goal"])
         print("（1個体ごとに %d 回シミュレーションするので、少し時間がかかります）\n" % len(seeds))
 
@@ -331,9 +327,11 @@ def run(stage, pop_size=16, generations=10, crossover_rate=0.8, mutation_rate=0.
         print("\n見つかった一番のパラメータ: %s" % _fmt(bp))
         print("  成績: %s%s" % (_r_text(stage, best[2]), "  ★クリア条件を満たしています" if best[2]["cleared"] else ""))
         print("  （試したパラメータの組: %d 通り、かかった時間: %.0f 秒）" % (len(cache), time.time() - t0))
+        extra = ", **settings" if predator_settings else ""
         print("  evaporation, alpha, explore = result.params  で取り出して、")
-        print("  aco.challenge(%d, evaporation, alpha, explore%s) で確かめよう"
-              % (stage, ", **predator_settings" if predator_settings else ""))
+        print("  aco.show(%d, evaporation, alpha, explore%s) で動きを見よう"
+              "（クリア判定は aco.challenge(%d, evaporation, alpha, explore%s)）"
+              % (stage, extra, stage, extra))
     return res
 
 
