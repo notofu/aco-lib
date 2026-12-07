@@ -8,6 +8,7 @@ ga_tune : 遺伝的アルゴリズム（GA）で、アリコロニー（aco_grid
   evaluate()  : パラメータ1組を、チャレンジと同じやり方で試して成績 r を返す
   run()       : GA でパラメータを探す
   plot()      : 世代ごとの適応度とパラメータの移り変わりをグラフにする
+  plot_tradeoff() : 試したすべての個体を「餌の数」と「生き残り」の図に描く（適応度関数の比べっこ用）
   check()     : 見つかったパラメータで aco_grid.challenge() を実行して確かめる
 
 GA の流れ
@@ -377,6 +378,77 @@ def plot(res):
         ax.set_xlabel("generation")
         ax.grid(alpha=0.3)
         ax.set_xticks(G if len(G) <= 12 else G[::max(1, len(G) // 10)])
+    fig.tight_layout()
+    plt.show()
+
+
+_COLORS = ["#1c7ed6", "#e8590c", "#2f9e44", "#ae3ec9", "#f08c00", "#0c8599", "#e03131", "#495057"]
+
+
+def plot_tradeoff(*results, labels=None):
+    """GA が試したすべての個体を「運んだ餌の数」と「生き残り（または道の長さ）」の図に描く。
+    薄い緑の範囲 = クリア条件を満たす範囲、★ = その GA で一番だった個体。
+    結果を複数渡すと、適応度関数ごとの違いを比べられる。
+      例: ga.plot_tradeoff(result1, result2, result3)"""
+    results = [r for r in results if r is not None]
+    if not results:
+        print("表示できる結果がありません（上のセルでエラーが出ていないか確認してください）")
+        return
+    stage = results[0]["stage"]
+    if any(r["stage"] != stage for r in results):
+        print("⚠ 同じステージの結果どうしを渡してください")
+        return
+    c = CHALLENGES[stage]
+    if labels is None:
+        labels = [r["settings"]["fitness"] for r in results]
+    use_alive = c["min_alive"] is not None
+    ykey = "alive" if use_alive else "length"
+    ylabel = "ants alive (average)" if use_alive else "path length (average)"
+    fig, ax = plt.subplots(figsize=(6.4, 4.6))
+    xs_all, ys_all = [], []
+    for j, (res, lab) in enumerate(zip(results, labels)):
+        col = _COLORS[j % len(_COLORS)]
+        pts = {}
+        for gen in res["history"]:
+            for p, f, r in gen:
+                y = r[ykey]
+                if not use_alive and y >= NO_TRIP_LENGTH:
+                    continue
+                pts[tuple(p[k] for k in PARAMS)] = (r["food"], y)
+        if pts:
+            x, y = np.array(list(pts.values())).T
+            ax.scatter(x, y, s=14, color=col, alpha=0.35, edgecolors="none")
+            xs_all += list(x)
+            ys_all += list(y)
+        b = res["best_r"]
+        by = b[ykey]
+        if use_alive or by < NO_TRIP_LENGTH:
+            ax.scatter([b["food"]], [by], s=260, marker="*", color=col, edgecolors="#212529",
+                       linewidths=0.8, zorder=5, label="%s (best: food %.0f, %s %.1f)"
+                       % (lab, b["food"], "alive" if use_alive else "length", by))
+    xmax = max(xs_all + [c["need_food"]]) * 1.08 + 1
+    ax.set_xlim(0, xmax)
+    if use_alive:
+        ymax = max(ys_all + [c["min_alive"]]) * 1.1 + 0.5
+        ax.set_ylim(0, ymax)
+        ax.axvspan(c["need_food"], xmax, ymin=c["min_alive"] / ymax, ymax=1, color="#b2f2bb",
+                   alpha=0.5, zorder=0, label="clear zone")
+        ax.axhline(c["min_alive"], color="#2f9e44", lw=1, ls="--")
+    else:
+        ymax = max(ys_all + [c["max_len"] or 0]) * 1.1 + 1
+        ax.set_ylim(0, ymax)
+        if c["max_len"] is not None:
+            ax.axvspan(c["need_food"], xmax, ymin=0, ymax=c["max_len"] / ymax, color="#b2f2bb",
+                       alpha=0.5, zorder=0, label="clear zone")
+            ax.axhline(c["max_len"], color="#2f9e44", lw=1, ls="--")
+        else:
+            ax.axvspan(c["need_food"], xmax, color="#b2f2bb", alpha=0.5, zorder=0, label="clear zone")
+    ax.axvline(c["need_food"], color="#2f9e44", lw=1, ls="--")
+    ax.set_xlabel("food collected (average)")
+    ax.set_ylabel(ylabel)
+    ax.set_title("stage %d: every parameter set the GA tried" % stage, fontsize=10)
+    ax.grid(alpha=0.3)
+    ax.legend(fontsize=8, loc="best")
     fig.tight_layout()
     plt.show()
 
