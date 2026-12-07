@@ -173,7 +173,14 @@ def _call_fitness(fitness, r):
 # GA
 # ---------------------------------------------------------------------------
 class GAResult(dict):
-    """run() の結果。中身は辞書（res["best_params"] など）。"""
+    """run() の結果。中身は辞書（res["best_params"] など）。
+    evaporation, alpha, explore = result.params  で、見つかった3つの値を取り出せる。"""
+
+    @property
+    def params(self):
+        """見つかった一番のパラメータ (evaporation, alpha, explore)"""
+        bp = self["best_params"]
+        return bp["evaporation"], bp["alpha"], bp["explore"]
     def __repr__(self):
         bp = self["best_params"]
         return ("<GA の結果: ステージ%d, %d 世代 × %d 個体, 一番: evaporation=%g, alpha=%g, explore=%g"
@@ -324,9 +331,9 @@ def run(stage, pop_size=16, generations=10, crossover_rate=0.8, mutation_rate=0.
         print("\n見つかった一番のパラメータ: %s" % _fmt(bp))
         print("  成績: %s%s" % (_r_text(stage, best[2]), "  ★クリア条件を満たしています" if best[2]["cleared"] else ""))
         print("  （試したパラメータの組: %d 通り、かかった時間: %.0f 秒）" % (len(cache), time.time() - t0))
-        extra = "".join(", %s=%r" % kv for kv in predator_settings.items())
-        print("  ga.check(結果) または aco.challenge(%d, evaporation=%g, alpha=%g, explore=%g%s) で確かめよう"
-              % (stage, bp["evaporation"], bp["alpha"], bp["explore"], extra))
+        print("  evaporation, alpha, explore = result.params  で取り出して、")
+        print("  aco.challenge(%d, evaporation, alpha, explore%s) で確かめよう"
+              % (stage, ", **predator_settings" if predator_settings else ""))
     return res
 
 
