@@ -796,6 +796,8 @@ def show(*args, every=None, speed=1.0, seed=0, runs=None, animation=True, **sett
             if len(args) == 3:
                 speed = args[2]
             return _show_result(args[0], every=every, speed=speed)
+        settings = dict(settings)
+        args = _pop_named_params(args, settings)
         params = _parse_args(args)
         goal, world = _setup(settings)
         if runs is None:
@@ -1057,6 +1059,21 @@ def _settings_text(settings):
             return "（%d マス）" % len(v)
         return repr(v)
     return "環境の設定: " + ", ".join("%s=%s" % (k, short(v)) for k, v in settings.items())
+
+
+def _pop_named_params(args, settings):
+    """evaporation=..., alpha=..., explore=... と名前を付けて渡されたら、順番の引数に直す。"""
+    named = {k: settings.pop(k) for k in ("evaporation", "alpha", "explore") if k in settings}
+    if not named:
+        return args
+    if args:
+        raise InputError("evaporation, alpha, explore は、名前を付けて書くか順番に書くかの"
+                         "どちらか一方にしてください")
+    missing = [k for k in ("evaporation", "alpha", "explore") if k not in named]
+    if missing:
+        raise InputError("evaporation, alpha, explore の3つをそろえて書いてください（足りないもの: %s）"
+                         % ", ".join(missing))
+    return (named["evaporation"], named["alpha"], named["explore"])
 
 
 def _parse_args(args):
