@@ -216,8 +216,9 @@ def run(stage, pop_size=16, generations=10, crossover_rate=0.8, mutation_rate=0.
     ranges         : 探す範囲。例 {"alpha": (0, 5)}（書かなかったものは DEFAULT_RANGES）
     seeds          : シミュレーションに使う乱数の種（省略するとチャレンジと同じ）
     seed           : GA 自体の乱数の種
-    steps, n_ants, width, height, nest, foods, predators, predator_speed, predator_sight,
-    predator_range, predator_hungry
+    steps, n_ants, lifespan, width, height, nest, foods, food_size, walls, add_walls, door,
+    door_open_at, predators, predator_speed, predator_sight, predator_range, predator_hungry,
+    predator_lifespan
                    : アリの数・マップの広さ・巣と餌の位置・捕食者の設定（aco.challenge() と同じ書き方。
                      例 steps=800, n_ants=50, predators=3）
     """
@@ -273,7 +274,7 @@ def run(stage, pop_size=16, generations=10, crossover_rate=0.8, mutation_rate=0.
                  tournament, elite, fname))
         print("探す範囲: " + ", ".join("%s %g〜%g" % (k, *ranges[k]) for k in PARAMS))
         if predator_settings:
-            print("設定を変更: " + ", ".join("%s=%r" % kv for kv in predator_settings.items()))
+            print(aco._settings_text(predator_settings))
         print("クリア条件: " + aco._goal_text(c, world))
         print("（1個体ごとに %d 回シミュレーションするので、少し時間がかかります）\n" % len(seeds))
 
