@@ -211,7 +211,7 @@ def run(stage, pop_size=16, generations=10, crossover_rate=0.8, mutation_rate=0.
     ranges         : 探す範囲。例 {"alpha": (0, 5)}（書かなかったものは DEFAULT_RANGES）
     seeds          : シミュレーションに使う乱数の種（省略するとチャレンジと同じ）
     seed           : GA 自体の乱数の種
-    predators, predator_speed, predator_sight, predator_range, predator_rest,
+    predators, predator_speed, predator_sight, predator_range,
     predator_hungry, predator_starve
                    : 捕食者の設定（aco.challenge() と同じ書き方。例 predators=3）
     """
