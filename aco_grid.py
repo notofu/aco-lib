@@ -754,7 +754,7 @@ _SHOW_USAGE = """show() の使い方:
   aco.show(4)                                   ステージ4のマップを見る
   aco.show(4, evaporation, alpha, explore)      そのパラメータでステージ4を1回動かす
   aco.show(4, result.params)                    GA の結果の3つの値で動かす
-  （どれも speed=0.5, every=1 や、width=30, predators=3 などを後ろに付けられる）"""
+  （どれも speed=0.5, every=1 や、width=30, foods=[(20, 5)], predators=3 などを後ろに付けられる）"""
 
 
 def show(*args, every=None, speed=1.0, seed=0, **settings):
@@ -764,7 +764,7 @@ def show(*args, every=None, speed=1.0, seed=0, **settings):
       show(ステージ, evaporation, alpha, explore)
                                             … そのパラメータでステージを1回動かしてアニメーション
       show(ステージ, result.params)         … 上と同じ（GA の結果の3つの値をそのまま渡す）
-    ステージを指定したときは width, height, predators などの設定も付けられる。
+    ステージを指定したときは width, height, nest, foods, predators などの設定も付けられる。
     seed : 何回目のシミュレーションを見るか（乱数の種、チャレンジの1回目は 0）"""
     try:
         if not args:
@@ -956,7 +956,7 @@ CHALLENGES = {
 
 PREDATOR_KEYS = ("predators", "predator_speed", "predator_sight", "predator_range",
                  "predator_hungry")
-SETTING_KEYS = ("width", "height") + PREDATOR_KEYS     # ステージに上書きできる設定
+SETTING_KEYS = ("width", "height", "nest", "foods") + PREDATOR_KEYS     # ステージに上書きできる設定
 
 
 def _stage_world(stage, settings):
@@ -971,9 +971,21 @@ def _stage_world(stage, settings):
     w.update(settings)
     W = _int("width", "マップの幅", w.get("width", 20), 2, 100)
     H = _int("height", "マップの高さ", w.get("height", 20), 2, 100)
-    pts = [("巣", w["nest"])] + [("餌場", f[:2]) for f in w["foods"]]
+    nest_l = _point_list("nest", "巣の座標", w["nest"])
+    if len(nest_l) != 1:
+        raise InputError("巣の座標（nest）は (x, y) を1つだけ書いてください（入力: %r）" % (w["nest"],))
+    foods_l = _point_list("foods", "餌場の座標", w["foods"], allow_amount=True)
+    if not foods_l:
+        raise InputError("餌場（foods）を1つ以上書いてください")
+    w["nest"], w["foods"] = nest_l[0], foods_l
+    pts = [("巣", nest_l[0])] + [("餌場", f[:2]) for f in foods_l]
     if not _is_num(w.get("predators", 0)):
         pts += [("捕食者のすみか", p) for p in _point_list("predators", "捕食者のすみか", w["predators"])]
+    fs = w.get("food_size", 1)
+    for f in foods_l:
+        if abs(f[0] - nest_l[0][0]) <= fs and abs(f[1] - nest_l[0][1]) <= fs:
+            raise InputError("巣 %r と餌場 %r が重なっています（餌場は中心から %d マスの広さ）。"
+                             "もう少し離してください" % (tuple(nest_l[0]), tuple(f[:2]), fs))
     for name, (x, y) in pts:
         if not (0 <= x < W and 0 <= y < H):
             raise InputError("%s %r がマップ（%d × %d、x は 0〜%d、y は 0〜%d）の外に出てしまいます。"
@@ -1018,6 +1030,7 @@ def challenge(stage, evaporation, alpha, explore, animation=True, speed = 1.0, e
     マップ・アリの数（30匹）・ステップ数は決まっています。
     次の設定は引数で変えられる（どのステージでも可）:
       width, height（マップの広さ）,
+      nest=(3, 10)（巣の位置）, foods=[(16, 10)]（餌場の位置。(x, y, 量) で量も決められる）,
       predators=3（捕食者の数）または predators=[(10, 14), (12, 5)]（すみかの座標）,
       predator_speed, predator_sight, predator_range, predator_hungry"""
     if stage not in CHALLENGES:
