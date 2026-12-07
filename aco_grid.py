@@ -594,8 +594,175 @@ def _draw_base(ax, res):
     return food_im
 
 
+_JS_TEMPLATE = r"""
+<div id="%(uid)s" style="font-family:sans-serif;display:inline-block">
+  <div class="ttl" style="font-size:13px;margin:2px 0 4px 28px;white-space:pre"></div>
+  <canvas width="%(cw)d" height="%(ch)d" style="display:block"></canvas>
+  <div style="margin:4px 0 0 28px;font-size:13px;display:flex;align-items:center;gap:6px">
+    <button class="rs" title="最初から">⏮</button>
+    <button class="pp" title="再生／一時停止" style="width:34px">⏸</button>
+    <button class="st" title="1コマ進む">⏭</button>
+    <input class="sl" type="range" min="0" value="0" style="width:%(slw)dpx">
+    <span class="fr"></span>
+  </div>
+</div>
+<script>
+(function(){
+const D = %(data)s;
+const root = document.getElementById("%(uid)s");
+const cv = root.querySelector("canvas"), ctx = cv.getContext("2d");
+const ttl = root.querySelector(".ttl"), sl = root.querySelector(".sl"), fr = root.querySelector(".fr");
+const pp = root.querySelector(".pp");
+function b64(s){const b=atob(s),a=new Uint8Array(b.length);for(let i=0;i<b.length;i++)a[i]=b.charCodeAt(i);return a;}
+const W=D.W,H=D.H,C=D.cell,M=D.margin,N=D.n_frames,NA=D.n_ants,NP=D.n_pred;
+const tau=b64(D.tau), ants=b64(D.ants), preds=b64(D.preds), food=b64(D.food);
+const blocked=b64(D.blocked), door=b64(D.door), fid=b64(D.food_id);
+sl.max=N-1;
+const X=x=>M+x*C, Y=y=>(H-1-y)*C;
+// 動かない部分（壁・方眼・目盛り）は先に描いておく
+const bg=document.createElement("canvas");bg.width=cv.width;bg.height=cv.height;
+{const g=bg.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,bg.width,bg.height);
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++)if(blocked[y*W+x]){g.fillStyle="#495057";g.fillRect(X(x),Y(y),C,C);}
+ g.strokeStyle="#e9ecef";g.lineWidth=0.5;g.beginPath();
+ for(let x=0;x<=W;x++){g.moveTo(X(x),0);g.lineTo(X(x),H*C);}
+ for(let y=0;y<=H;y++){g.moveTo(M,y*C);g.lineTo(M+W*C,y*C);}g.stroke();
+ g.strokeStyle="#333";g.lineWidth=1;g.strokeRect(M,0,W*C,H*C);
+ g.fillStyle="#333";g.font="11px sans-serif";const step=Math.max(W,H)>12?5:1;
+ g.textAlign="center";g.textBaseline="top";for(let x=0;x<W;x+=step)g.fillText(x,X(x)+C/2,H*C+3);
+ g.textAlign="right";g.textBaseline="middle";for(let y=0;y<H;y+=step)g.fillText(y,M-4,Y(y)+C/2);}
+function label(t,x,y,col,top){ctx.font="bold 11px sans-serif";ctx.textAlign="center";
+ ctx.textBaseline=top?"top":"bottom";const w=ctx.measureText(t).width+4;
+ ctx.fillStyle="rgba(255,255,255,0.8)";ctx.fillRect(x-w/2,top?y:y-13,w,13);ctx.fillStyle=col;ctx.fillText(t,x,y);}
+function draw(k){
+ ctx.drawImage(bg,0,0);
+ const off=k*W*H;
+ for(let i=0;i<W*H;i++){const a=tau[off+i];if(a){const x=i%%W,y=(i/W)|0;
+  ctx.fillStyle="rgba(247,103,7,"+(a/255)+")";ctx.fillRect(X(x),Y(y),C,C);}}
+ for(let i=0;i<W*H;i++){const f=fid[i];if(f){const a=food[k*D.n_food+f-1];if(a){const x=i%%W,y=(i/W)|0;
+  ctx.fillStyle="rgba(47,158,68,"+(a/255)+")";ctx.fillRect(X(x),Y(y),C,C);}}}
+ if(D.door_closed[k])for(let i=0;i<W*H;i++)if(door[i]){const x=i%%W,y=(i/W)|0;ctx.fillStyle="#a9713a";ctx.fillRect(X(x),Y(y),C,C);}
+ ctx.fillStyle="#5c3d2e";ctx.fillRect(X(D.nest[0]),Y(D.nest[1]),C,C);
+ const r=Math.max(2.5,C*0.22);
+ for(let i=0;i<NA;i++){const o=(k*NA+i)*3,s=ants[o+2];if(!s)continue;
+  const cx=X(ants[o])+C/2,cy=Y(ants[o+1])+C/2;
+  if(s>=3){ctx.strokeStyle=s==4?"#c92a2a":"#868e96";ctx.lineWidth=2;const q=r*0.9;
+   ctx.beginPath();ctx.moveTo(cx-q,cy-q);ctx.lineTo(cx+q,cy+q);ctx.moveTo(cx+q,cy-q);ctx.lineTo(cx-q,cy+q);ctx.stroke();continue;}
+  ctx.beginPath();ctx.arc(cx,cy,s==2?r*1.15:r,0,6.2832);ctx.fillStyle=s==2?"#e03131":"#212529";ctx.fill();
+  ctx.strokeStyle="#fff";ctx.lineWidth=0.8;ctx.stroke();}
+ for(let j=0;j<NP;j++){const o=(k*NP+j)*3;if(preds[o+2]==255)continue;
+  const cx=X(preds[o])+C/2,cy=Y(preds[o+1])+C/2,q=Math.max(4,C*0.45);
+  ctx.beginPath();ctx.moveTo(cx,cy-q);ctx.lineTo(cx+q,cy);ctx.lineTo(cx,cy+q);ctx.lineTo(cx-q,cy);ctx.closePath();
+  ctx.fillStyle=preds[o+2]==1?"#e64980":"#7048e8";ctx.fill();ctx.strokeStyle="#fff";ctx.lineWidth=1.2;ctx.stroke();}
+ label("nest",X(D.nest[0])+C/2,Y(D.nest[1])-2,"#5c3d2e",false);
+ D.food_labels.forEach(f=>label(f[2],X(f[0])+C/2,Y(f[1])+C*1.6,"#2b8a3e",true));
+ let t="step "+D.step[k]+"    food collected: "+D.collected[k];
+ if(D.has_life)t+="    alive: "+D.alive[k]+"/"+NA;
+ ttl.textContent=t;sl.value=k;fr.textContent=(k+1)+" / "+N;
+}
+let k=0,timer=null;
+function stop(){if(timer){clearInterval(timer);timer=null;}pp.textContent="▶";}
+function play(){if(k>=N-1)k=0;stop();pp.textContent="⏸";
+ timer=setInterval(()=>{if(k>=N-1){stop();return;}k++;draw(k);},D.interval);}
+pp.onclick=()=>{timer?stop():play();};
+root.querySelector(".rs").onclick=()=>{stop();k=0;draw(k);};
+root.querySelector(".st").onclick=()=>{stop();if(k<N-1)k++;draw(k);};
+sl.oninput=()=>{stop();k=+sl.value;draw(k);};
+draw(0);play();
+})();
+</script>
+"""
+
+
 def show(res, every=None, speed=1.0):
-    """シミュレーション結果をアニメーションで表示する。
+    """シミュレーション結果をアニメーションで表示する（ブラウザで描くので速い）。
+    黒い点 = 餌を探しているアリ、赤い点 = 餌を運んでいるアリ、
+    オレンジの濃さ = フェロモンの量、緑 = 餌場（薄くなったら残りわずか）、茶色 = 巣
+    （以前の matplotlib 版は show_mpl() で使える）"""
+    if res is None:
+        print("表示できる結果がありません（上のセルでエラーが出ていないか確認してください）")
+        return None
+    if HTML is None:                      # Jupyter 以外では matplotlib 版を使う
+        return show_mpl(res, every=every, speed=speed)
+    T = len(res["step"])
+    try:
+        if every is not None:
+            every = _int("every", "表示の間隔", every, 1, 10 ** 7)
+        speed = _num("speed", "再生の速さ", speed, 0.01, 100)
+    except InputError as e:
+        _report(e)
+        return None
+    if every is None:
+        every = max(1, -(-T // 120))
+    frames = list(range(0, T, every))
+    if frames[-1] != T - 1:
+        frames.append(T - 1)
+    W, H = res["width"], res["height"]
+    n = res.get("n_ants", len(res["ants"][0]))
+    import base64, json, uuid
+
+    def b64(a):
+        return base64.b64encode(np.ascontiguousarray(a, dtype=np.uint8).tobytes()).decode("ascii")
+
+    # フェロモン：全期間を通した濃さの上位 2 % を「真っ濃い」とする（matplotlib 版と同じ）
+    allt = np.concatenate([t[t > 1e-6] for t in res["tau"][::max(1, T // 40)]] + [np.array([1e-3])])
+    vmax = max(np.percentile(allt, 98), 1e-3)
+    tau = np.stack([np.clip(np.sqrt(res["tau"][t] / vmax), 0, 1) * 0.9 * 255 for t in frames])
+    # アリ：x, y, 状態（0 = まだ巣の中, 1 = 探している, 2 = 運んでいる, 3 = 寿命で死, 4 = 食べられた）
+    ants = np.zeros((len(frames), n, 3), np.uint8)
+    for j, t in enumerate(frames):
+        A = np.rint(res["ants"][t]).astype(int)
+        act, car, dd = res["active"][t], res["carry"][t], res["dead"][t]
+        ee = res["eaten"][t] if "eaten" in res else np.zeros(n, bool)
+        st = np.zeros(n, np.uint8)
+        st[act & ~car] = 1
+        st[act & car] = 2
+        st[dd & ~ee] = 3
+        st[ee] = 4
+        ants[j, :, 0], ants[j, :, 1], ants[j, :, 2] = A[:, 0], A[:, 1], st
+    # 捕食者：x, y, 状態（0 = ふつう, 1 = 腹ぺこ, 255 = 餓死）
+    m = len(res.get("predator_home", ()))
+    preds = np.zeros((len(frames), m, 3), np.uint8)
+    for j, t in enumerate(frames):
+        if m == 0:
+            break
+        P = res["predators"][t]
+        hg = res["pred_hungry"][t] if "pred_hungry" in res else np.zeros(m, bool)
+        for q in range(m):
+            if np.isnan(P[q, 0]):
+                preds[j, q] = (0, 0, 255)
+            else:
+                preds[j, q] = (int(P[q, 0]), int(P[q, 1]), 1 if hg[q] else 0)
+    # 餌場の濃さ（残りが減ると薄くなる）
+    init_amount = list(res["food_left"][0])
+    nf = len(init_amount)
+    food = np.zeros((len(frames), max(nf, 1)), np.uint8)
+    for j, t in enumerate(frames):
+        for q, left in enumerate(res["food_left"][t]):
+            a = 1.0 if init_amount[q] is None else (0.15 + 0.85 * left / init_amount[q] if left > 0 else 0.0)
+            food[j, q] = int(round(a * 255))
+    cell = max(8, min(30, 520 // max(W, H)))
+    margin = 28
+    data = dict(
+        W=W, H=H, cell=cell, margin=margin, n_frames=len(frames), n_ants=n, n_pred=m,
+        n_food=max(nf, 1), interval=int(90 / speed), nest=list(res["nest"]),
+        has_life=bool(res.get("lifespan") is not None or m > 0),
+        tau=b64(tau.round()), ants=b64(ants), preds=b64(preds), food=b64(food),
+        blocked=b64(res["blocked"]), door=b64(res["door"]), food_id=b64(res["food_id"] + 1),
+        door_closed=[int(res["door_closed"][t]) for t in frames],
+        step=[int(res["step"][t]) for t in frames],
+        collected=[int(res["collected"][t]) for t in frames],
+        alive=[int(n - np.sum(res["dead"][t])) for t in frames],
+        food_labels=[[int(f[0]), int(f[1] - 1), "food%d" % (q + 1) if nf > 1 else "food"]
+                     for q, f in enumerate(res["foods"])],
+    )
+    html = _JS_TEMPLATE % dict(uid="aco_" + uuid.uuid4().hex, cw=margin + W * cell + 4,
+                               ch=H * cell + 18, slw=max(120, W * cell - 190),
+                               data=json.dumps(data))
+    return HTML(html)
+
+
+def show_mpl(res, every=None, speed=1.0):
+    """（matplotlib 版・遅い）シミュレーション結果をアニメーションで表示する。
     黒い点 = 餌を探しているアリ、赤い点 = 餌を運んでいるアリ、
     オレンジの濃さ = フェロモンの量、緑 = 餌場（薄くなったら残りわずか）、茶色 = 巣"""
     if res is None:
