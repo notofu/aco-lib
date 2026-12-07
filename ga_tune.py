@@ -129,6 +129,8 @@ def evaluate(*args, seeds=None, **settings):
     例: ga.evaluate(0.05, 2.0, 0.05)                                   # 標準のマップ
         ga.evaluate(0.05, 2.0, 0.05, predators=1, need_food=80)        # 設定やクリア条件も付けられる"""
     try:
+        settings = dict(settings)
+        args = aco._pop_named_params(args, settings)
         params = aco._parse_args(args)
         if params is None:
             raise InputError("evaporation, alpha, explore の3つを渡してください（例: ga.evaluate(0.05, 2.0, 0.05)）")
