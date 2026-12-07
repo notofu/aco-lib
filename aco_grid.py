@@ -754,7 +754,7 @@ _SHOW_USAGE = """show() の使い方:
   aco.show(4)                                   ステージ4のマップを見る
   aco.show(4, evaporation, alpha, explore)      そのパラメータでステージ4を1回動かす
   aco.show(4, result.params)                    GA の結果の3つの値で動かす
-  （どれも speed=0.5, every=1 や、width=30, foods=[(20, 5)], predators=3 などを後ろに付けられる）"""
+  （どれも speed=0.5, every=1 や、n_ants=50, width=30, foods=[(20, 5)], predators=3 などを後ろに付けられる）"""
 
 
 def show(*args, every=None, speed=1.0, seed=0, **settings):
@@ -764,7 +764,7 @@ def show(*args, every=None, speed=1.0, seed=0, **settings):
       show(ステージ, evaporation, alpha, explore)
                                             … そのパラメータでステージを1回動かしてアニメーション
       show(ステージ, result.params)         … 上と同じ（GA の結果の3つの値をそのまま渡す）
-    ステージを指定したときは width, height, nest, foods, predators などの設定も付けられる。
+    ステージを指定したときは n_ants, width, height, nest, foods, predators などの設定も付けられる。
     seed : 何回目のシミュレーションを見るか（乱数の種、チャレンジの1回目は 0）"""
     try:
         if not args:
@@ -807,7 +807,7 @@ def show(*args, every=None, speed=1.0, seed=0, **settings):
     if settings:
         print(_settings_text(settings))
     r = simulate(evaporation=evaporation, alpha=alpha, explore=explore, seed=seed,
-                 n_ants=30, record_every=1, verbose=True, **world)
+                 record_every=1, verbose=True, **world)
     if r is None:
         return None
     return _show_result(r, every=every, speed=speed)
@@ -956,7 +956,7 @@ CHALLENGES = {
 
 PREDATOR_KEYS = ("predators", "predator_speed", "predator_sight", "predator_range",
                  "predator_hungry")
-SETTING_KEYS = ("width", "height", "nest", "foods") + PREDATOR_KEYS     # ステージに上書きできる設定
+SETTING_KEYS = ("n_ants", "width", "height", "nest", "foods") + PREDATOR_KEYS  # ステージに上書きできる設定
 
 
 def _stage_world(stage, settings):
@@ -968,7 +968,9 @@ def _stage_world(stage, settings):
     if bad:
         raise InputError("変えられるのは %s だけです（入力: %s）" % (", ".join(SETTING_KEYS), ", ".join(bad)))
     w = dict(CHALLENGES[stage]["world"])
+    w["n_ants"] = 30                        # チャレンジのアリの数（settings で変えられる）
     w.update(settings)
+    w["n_ants"] = _int("n_ants", "アリの数", w["n_ants"], 1, 1000)
     W = _int("width", "マップの幅", w.get("width", 20), 2, 100)
     H = _int("height", "マップの高さ", w.get("height", 20), 2, 100)
     nest_l = _point_list("nest", "巣の座標", w["nest"])
@@ -993,6 +995,13 @@ def _stage_world(stage, settings):
     return w
 
 
+def _goal_text(c, world):
+    g = c["goal"]
+    if world.get("n_ants", 30) != 30:
+        g = g.replace("（30 匹中）", "（%d 匹中）" % world["n_ants"])
+    return g
+
+
 def _settings_text(settings):
     return "設定を変更: " + ", ".join("%s=%r" % kv for kv in settings.items())
 
@@ -1015,8 +1024,9 @@ def challenge_map(stage, **settings):
         print(c["story"])
     if settings:
         print(_settings_text(settings))
-    print("クリア条件: " + c["goal"])
+    print("クリア条件: " + _goal_text(c, w))
     w.pop("steps")
+    w.pop("n_ants", None)
     w.pop("door_open_at", None)
     w.pop("lifespan", None)
     for key in ("predator_speed", "predator_sight", "predator_range", "predator_hungry"):
@@ -1029,7 +1039,7 @@ def challenge(stage, evaporation, alpha, explore, animation=True, speed = 1.0, e
     """チャレンジに挑戦する。変えられるのは evaporation, alpha, explore の3つだけ。
     マップ・アリの数（30匹）・ステップ数は決まっています。
     次の設定は引数で変えられる（どのステージでも可）:
-      width, height（マップの広さ）,
+      n_ants（アリの数）, width, height（マップの広さ）,
       nest=(3, 10)（巣の位置）, foods=[(16, 10)]（餌場の位置。(x, y, 量) で量も決められる）,
       predators=3（捕食者の数）または predators=[(10, 14), (12, 5)]（すみかの座標）,
       predator_speed, predator_sight, predator_range, predator_hungry"""
@@ -1047,12 +1057,12 @@ def challenge(stage, evaporation, alpha, explore, animation=True, speed = 1.0, e
     print("設定: evaporation=%s, alpha=%s, explore=%s" % (evaporation, alpha, explore))
     if settings:
         print(_settings_text(settings))
-    print("クリア条件: " + c["goal"])
+    print("クリア条件: " + _goal_text(c, world))
     foods_n, lens, alive, first = [], [], [], None
     steps = c["world"]["steps"]
     for k, sd in enumerate(c["seeds"]):
         r = simulate(evaporation=evaporation, alpha=alpha, explore=explore, seed=sd,
-                     n_ants=30, verbose=False, **world)
+                     verbose=False, **world)
         if r is None:
             return None
         if first is None:
