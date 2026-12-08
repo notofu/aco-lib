@@ -26,8 +26,10 @@ aco_grid : アリの餌集め（グリッド版アントコロニー）演習用
   （捕食者 predators を置いた場合）捕食者（紫の◆）は1ステップに predator_speed マス動く。
   1マス動くごとに、自分のまわり（predator_sight=1 なら周りの 3×3 = 9 マス）を見て、
   アリがいればそちらへ動き（斜めにも動ける）、いなければランダムに動く。
-  同じマスに入ったアリを食べる（食べられたアリは赤い × で表示）。
+  アリのいるマスに入って、そのアリを一発で倒す（倒されたアリは赤い × で表示）。
   巣と、巣のまわり 8 マスには入らない（巣の前で待ち伏せはしない）。
+  アリが捕食者を上下から、または左右から挟むと、捕食者の体力が 1 減る。
+  体力（predator_hp）が 0 になると捕食者は倒れて消える。
 """
 from collections import deque
 import numpy as np
@@ -161,8 +163,8 @@ def simulate(nest=(3, 10), foods=((16, 10),), width=20, height=20, walls=(),
              n_ants=30, steps=400, evaporation=0.02, alpha=1.0, explore=0.05,
              door=(), door_open_at=None, lifespan=None, food_size=1, seed=0,
              record_every=2, verbose=True,
-             predators=(), predator_speed=2, predator_sight=1, predator_range=None,
-             predator_hungry=None, predator_lifespan=None):
+             predators=(), predator_speed=1, predator_sight=1, predator_range=None,
+             predator_hungry=None, predator_lifespan=None, predator_hp=3):
     """アリの餌集めをシミュレーションする。
 
     nest        : 巣の座標 (x, y)
@@ -187,6 +189,8 @@ def simulate(nest=(3, 10), foods=((16, 10),), width=20, height=20, walls=(),
     predator_hungry: （predator_range を指定したときだけ使う）最後に食べてからこのステップ数が
                      たつと「腹ぺこ」になり、動ける範囲を出てマップ全体を歩き回る
     predator_lifespan: 捕食者の寿命。このステップ数がたつと消える（None なら消えない）
+    predator_hp    : 捕食者の体力。アリに上下か左右から挟まれるたびに 1 減り、0 で倒れる
+                     （None なら倒れない）
     """
     try:
         width = _int("width", "マップの幅", width, 2, 100)
@@ -226,6 +230,8 @@ def simulate(nest=(3, 10), foods=((16, 10),), width=20, height=20, walls=(),
                                    predator_hungry, 0, 10 ** 7)
         if predator_lifespan is not None:
             predator_lifespan = _int("predator_lifespan", "捕食者の寿命", predator_lifespan, 0, 10 ** 7)
+        if predator_hp is not None:
+            predator_hp = _int("predator_hp", "捕食者の体力", predator_hp, 1, 10 ** 7)
     except InputError as e:
         _report(e)
         return None
@@ -305,6 +311,8 @@ def simulate(nest=(3, 10), foods=((16, 10),), width=20, height=20, walls=(),
     pred_heading = [0] * len(pred_home)
     pred_rng = np.random.default_rng([seed, 7])   # 捕食者用の乱数（アリの動きの乱数とは別）
     pred_hunger = [0] * len(pred_home)            # 最後に食べてからのステップ数
+    pred_hp = [predator_hp] * len(pred_home)      # 体力（None = 倒れない）
+    pred_alive = [True] * len(pred_home)
     everywhere = {(x, y) for y in range(H) for x in range(W)
                   if not blocked[y, x] and (x, y) not in no_go}
     eaten = [False] * n_ants
@@ -327,6 +335,7 @@ def simulate(nest=(3, 10), foods=((16, 10),), width=20, height=20, walls=(),
         P = np.array(pred_pos, float).reshape(-1, 2)
         if predator_lifespan is not None and t >= predator_lifespan:
             P[:] = np.nan                                  # 寿命で消えた捕食者は表示しない
+        P[~np.array(pred_alive, bool).reshape(-1)] = np.nan   # 倒された捕食者も表示しない
         hist["predators"].append(P)
         hist["pred_hungry"].append(np.array([is_hungry(k) for k in range(len(pred_pos))], bool))
         hist["eaten"].append(np.array(eaten))
@@ -459,8 +468,22 @@ def simulate(nest=(3, 10), foods=((16, 10),), width=20, height=20, walls=(),
                 tau[npos[1], npos[0]] += ret_amount[i]
                 if not ret_path[i]:              # 巣のすぐ隣に餌
                     ret_path[i] = [nest]
-        # 捕食者が動いて、アリを食べる（寿命が来たら何もしない）
+        # アリが捕食者を上下か左右から挟んでいたら、体力が減る
+        if predator_hp is not None and pred_home:
+            ant_cells = {pos[i] for i in range(n_ants) if active[i]}
+            for k in range(len(pred_pos)):
+                if not pred_alive[k]:
+                    continue
+                x, y = pred_pos[k]
+                if ((x, y + 1) in ant_cells and (x, y - 1) in ant_cells) or \
+                        ((x + 1, y) in ant_cells and (x - 1, y) in ant_cells):
+                    pred_hp[k] -= 1
+                    if pred_hp[k] <= 0:
+                        pred_alive[k] = False
+        # 捕食者が動いて、アリを倒す（寿命が来たら何もしない）
         for k in range(len(pred_pos) if predator_lifespan is None or t < predator_lifespan else 0):
+            if not pred_alive[k]:
+                continue
             pred_hunger[k] += 1
             if bite(k):
                 continue
@@ -476,7 +499,7 @@ def simulate(nest=(3, 10), foods=((16, 10),), width=20, height=20, walls=(),
                food_id=food_id, blocked=blocked, door=door_mask, trips=trips,
                collected_by_food=collected_by_food, lifespan=lifespan,
                alive=n_ants - sum(dead), n_ants=n_ants, eaten_n=sum(eaten),
-               predator_home=pred_home,
+               predator_home=pred_home, predators_killed=len(pred_home) - sum(pred_alive),
                params=dict(n_ants=n_ants, steps=steps, evaporation=evaporation,
                            alpha=alpha, explore=explore))
     if verbose:
@@ -487,7 +510,9 @@ def simulate(nest=(3, 10), foods=((16, 10),), width=20, height=20, walls=(),
         if lifespan is not None or pred_home:
             print("生き残ったアリ: %d 匹 / %d 匹" % (n_ants - sum(dead), n_ants))
         if pred_home:
-            print("捕食者に食べられたアリ: %d 匹" % sum(eaten))
+            print("捕食者に倒されたアリ: %d 匹" % sum(eaten))
+            if predator_hp is not None:
+                print("アリが倒した捕食者: %d 匹 / %d 匹" % (len(pred_home) - sum(pred_alive), len(pred_home)))
         recent = [L for (tt, L) in trips if tt > steps - 100]
         if recent:
             print("最後の 100 ステップに巣へ帰ったアリが通った道の長さ: 平均 %.1f マス（%d 匹）"
@@ -855,6 +880,8 @@ def _run_many(params, world, goal, runs, seed, animation):
             line += "、道の長さ %s マス" % ("%.1f" % mean_len if L else "（帰ったアリなし）")
         if show_alive:
             line += "、生き残り %2d 匹" % r["alive"]
+        if r["predator_home"]:
+            line += "、倒した捕食者 %d 匹" % r["predators_killed"]
         print(line)
     avg_food = float(np.mean(foods_n))
     ok = goal["need_food"] is None or avg_food >= goal["need_food"]
@@ -980,7 +1007,7 @@ def show_mpl(res, every=None, speed=1.0):
 # 設定（すべて show() などの引数で変えられる）
 # ---------------------------------------------------------------------------
 PREDATOR_KEYS = ("predators", "predator_speed", "predator_sight", "predator_range",
-                 "predator_hungry", "predator_lifespan")
+                 "predator_hungry", "predator_lifespan", "predator_hp")
 SETTING_KEYS = ("steps", "n_ants", "lifespan", "width", "height", "nest", "foods", "food_size",
                 "walls", "add_walls", "door", "door_open_at") + PREDATOR_KEYS
 GOAL_KEYS = ("need_food", "min_alive", "max_len")       # クリア条件
